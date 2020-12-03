@@ -96,3 +96,51 @@ In fact, there was a problem with LTO-5 tapes in that some tape cartridges were 
 Given the current cost of refurbished HP 6250 drives, I decided after a fair amount of research that an HP LTO-6 drive with HP LTO-6 tape is probably going to be sufficient for my archiving purposes. Although BaFe (barium ferrite) tape should be smoother, MP (metal particle) tape should be OK for my rather low volume use (30-120 TB of archived data, 12-48 "green" tapes).
 
 LTO-8 drives with 12 TB native tapes (or LTO-10 drives with ~36 TB native tapes) should have come down in price by the time I have 120 TB of archived data. Unless my data generation speed increases significantly, by the time I have 48 tapes holding 120 TB of data I can migrate the data to 4 new LTO-10 tapes, format the LTO-6 tapes, and start on the next 120 TB of archived data.
+
+### Making Data Suitable For Tape Storage
+
+Because it is a standard, I think I am going to go with LTFS. Copy files to tape, read files from tape. Simple.
+
+Well, there are a few caveats.
+
+* I should only load a tape when I have at least 18.4 GB of uncompressible data I want to archive, or need to retrieve some archived data.
+* Files should not be too big because one bit of corruption will make the whole file irretrievable.
+* Files should not be too small because small files reduce transfer speeds significantly (possibly below minimum write/read speed) and can impact the life of the tape.
+* It would be wise to have some form of error correction.
+
+The torrent file format is not suitable for files stored on tape because tape doesn't allow files to be split into "pieces". The data doesn't necessarily need to be in the same accessible format as that in hot or warm storage because needing to retrieve from tape in the first place is already a time hindrance.
+
+As small files are out, I need something that can bundle up the related files in such a folder. After a bit of dabbling with LFS files, I decided the best options are ```.iso``` for uncompressible files with simple folder structures (i.e. the second group) and ```.7z``` for compressible files and/or folders containing files of various sizes (i.e. the third group).
+
+That deals with the potential issue of files being too small (I've seen a suggestion files being written to an LTFS volume should be at least 5 mebibytes), but not the issue of files being too big and the error correction issue.
+
+#### Data Integrity
+
+Copying files from Media1External (12 TB drive bought Black Friday 2017) to a matching drive (12 TB drive bought after Black Friday 2020), with Media1External eventually containing data that wouldn't fit on the 6 TB Media1, took a long time. Integrity checking the files before I can wipe Media1 and shift Media3 from 4 TB to 6 TB drives is going to take even longer.
+
+Most of the data with integrity checking available on Media1(External) are of the first type: ```.iso``` with a ```.iso.torrent```. As I am going to be integrity checking all the data that is possible to be integrity checked anyway, I considered the possible ways of migrating from integrity checking to integrity checking with error correction. I held off on integrity checking because I decided I would integrity check the data immediately before adding parity files.
+
+The majority of the ISO files are of the single or dual layer DVD type. Most are ISO 9660 rather than UDF. It has been a lot time since I calculated it, but I think the average ISO size was 7.5 gigabytes.
+
+I decided on the following for DVD sized ISO files:
+
+1. If a ```.iso.torrent``` exists, validate the integrity of the ISO.
+2. If the ISO is error free, create a ```.iso.par2``` parity file with 10,485,760 byte blocks and 5% recovery data. This will increase the size taken up by such ISOs by about 5.01%.
+3. Make a copy of the ```.iso.vol00+01.par2``` and ```.iso.vol01+02.par2``` files in a separate folder. The 3 blocks in these files are at least 0.1% of a DVD-sized ISO and should be enough to fix typical HDD block/sector corruption issues even if the 5% parity data stored with the ISO is corrupt.
+4. Copy the 0.1% parity files to a 32 GB flash drive. That flash drive will hold enough parity data to fix bit errors in 960 DVD-sized ISOs (~7.2 tebibytes).
+5. Copy the 0.1% parity files from the flash drive to Media1External and perform a parity validation of its copies of the files.
+
+I still need to decide on how I'll store such files on tape, but I'm leaning towards splitting the ISO files into 100 megabyte parts and then creating parity files with 5% redundancy. 10 blocks would be enough to fix an unreadable 100 MB part, and 5% of redundancy is around 30 blocks.
+
+Based on the sizing I can extrapolate suitable split sizes in both directions. At an order of magnitude down, 100-999 megabytes (CD), I would pick 10 megabyte parts. At two orders of magnitude below that, 1-9 megabytes (floppy disk), I would pick 100 kilobyte parts. At an order of magnitude above DVD (10-99 GB, or BD), I would be using 1000 MB parts.
+
+```.par2``` files and their predecessor ```.par``` files are designed for Usenet binary post recovery. As such, most talk of ideal settings are coming from a newsgroup perspective.
+
+For Usenet, the limitations are column width (number of characters in a line) and line height (number of lines in a post/reply). Those limitations dictate a maximum part size (article size in Usenet lingo), and parity files need to (a) recover missing articles, (b) also comply with the Usenet limitations.
+
+For newsgroups then, the recommendations are that parity block sizes be equal to the size of the largest article (which should ideally be the same size as other articles - close to the server's maximum post size), or a multiple of the largest article's size.
+
+Automated parity file sizing in software tends to follow the biggest file suggestion, so if you've split a large file into 1000 mebibyte parts and gone with a 10 mebibyte block size, then each parity file will be a maximum of 100 blocks. Without file splitting the largest parity file could be tens of gigabytes, which isn't a good idea if you're trying to protect against big files becoming unreadable on tape.
+
+
+
