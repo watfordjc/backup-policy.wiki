@@ -64,3 +64,73 @@ That does raise the issue of having to rotate ```m/"SLIP-0021"/"LTO AES256-GCM"`
 ## BIP-0039 (Mnemonic code for generating deterministic keys)
 
 The first thing I need to do is work out how to implement BIP-0039.
+
+BIP-0039 points at Trezor's python-mnemonic repository's file [vectors.json](https://github.com/trezor/python-mnemonic/blob/master/vectors.json) in the Test Vectors section. This is a JSON file containing test data to test implementations.
+
+```
+[
+    "00000000000000000000000000000000",
+    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+    "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04",
+    "xprv9s21ZrQH143K3h3fDYiay8mocZ3afhfULfb5GX8kCBdno77K4HiA15Tg23wpbeF1pLfs1c5SPmYHrEpTuuRhxMwvKDwqdKiGJS9XFKzUsAF"
+]
+```
+
+The fields in the test vectors are as follows:
+1. input: The entropy data (in hexadecimal).
+2. mnemonic: The BIP-0039 mnemonic representation of the entropy data (with checksum).
+3. seed: The BIP-0039 binary seed (in hexadecimal) derived from the mnemonic and the passphrase (```TREZOR``` for these test vectors).
+4. xprv: The derived BIP-0032 HD wallet private key.
+
+### Calculating the Checksum
+
+In this example, the input is 32 nibbles (128 bits). The checksum is therefore 128/32 = 4 bits. To get the first 4 bits of the hash of the input for the checksum, we need the SHA-256 hash of the binary representation of the input.
+
+```echo "00000000000000000000000000000000" | xxd -r -p | sha256sum```
+
+```374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb```
+
+Note that the word list starts with word 0 (GitHub line numbers start at 1), and that we are taking the first 4 bits (1 nibble) of the hash (```3```). ```about``` (the mnemonic checksum) is on line 4 of the English wordlist.
+
+So, we now have the hex representation of the mnemonic, ```000000000000000000000000000000003```.
+
+### Creating a Mnemonic
+
+In order to turn that back into a mnemonic, we need to split it at 11 bit boundaries.
+
+The first thing we want is to convert any leading zeroes to binary:
+
+```echo -n "000000000000000000000000000000003" | grep -oE "^0+" | sed 's/0/0000/g'```
+
+```00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000```
+
+Then convert anything after leading zeroes to binary:
+
+```echo "ibase=16; obase=2; 000000000000000000000000000000003" | bc```
+
+```11```
+
+And then concatenate the results for the binary representation:
+
+```0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011```
+
+And then fold the binary string every 11 binary digits:
+
+```echo "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011" | fold -w11```
+
+```
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+00000000000 = 0 = abandon
+000000011   = 3 = about
+```
+
+### Calculating the Binary Seed
