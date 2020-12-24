@@ -28,7 +28,7 @@ It uses elliptic curve cryptography and maths to create a hierarchy of determini
 
 **SatoshiLabs Improvement Protocol 11 ([Symmetric encryption of key-value pairs using deterministic hierarchy](https://github.com/satoshilabs/slips/blob/master/slip-0011.md))** explains symmetric encryption on hardware devices, using deterministic hierarchy.
 
-### SLIP-0032
+### SLIP-0021
 
 **SatoshiLabs Improvement Protocol 21 ([Hierarchical derivation of symmetric keys](https://github.com/satoshilabs/slips/blob/master/slip-0021.md))** describes a method of deriving a hierarchy of symmetric keys from a master secret, such as the recovery seed used in cryptocurrency wallets.
 
