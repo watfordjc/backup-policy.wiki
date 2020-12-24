@@ -65,6 +65,8 @@ That does raise the issue of having to rotate ```m/"SLIP-0021"/"LTO AES256-GCM"`
 
 The first thing I need to do is work out how to implement BIP-0039.
 
+This section contains quite a few bash one-liners as it allows working through a problem logically (and linearly) and helps me break the steps in a protocol/specification down into something I can more easily follow.
+
 BIP-0039 points at Trezor's python-mnemonic repository's file [vectors.json](https://github.com/trezor/python-mnemonic/blob/master/vectors.json) in the Test Vectors section. This is a JSON file containing test data to test implementations.
 
 ```
@@ -88,7 +90,7 @@ In this example, the input is 32 nibbles (128 bits). The checksum is therefore 1
 
 ```echo "00000000000000000000000000000000" | xxd -r -p | sha256sum```
 
-```374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb```
+```374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb -```
 
 Note that the word list starts with word 0 (GitHub line numbers start at 1), and that we are taking the first 4 bits (1 nibble) of the hash (```3```). ```about``` (the mnemonic checksum) is on line 4 of the English wordlist.
 
@@ -109,6 +111,8 @@ Then convert anything after leading zeroes to binary:
 ```echo "ibase=16; obase=2; 000000000000000000000000000000003" | bc```
 
 ```11```
+
+This will be a problem as the checksum is now 2 bits instead of 4 bits.
 
 And then concatenate the results for the binary representation:
 
@@ -133,4 +137,29 @@ And then fold the binary string every 11 binary digits:
 000000011   = 3 = about
 ```
 
+The last word is 2 bits short because the checksum lost its leading zeros. Instead of ```11``` it should've been ```0011```. The checksum could be concatenated separately with leading zeroes added so it is the correct length, but that would've meant there was nothing after the leading zeroes to demonstrate - I probably should have used a different example vector for this example.
+
 ### Calculating the Binary Seed
+
+This requires doing things I am not sure are doable from the command line without extra tools.
+
+> A user may decide to protect their mnemonic with a passphrase. If a passphrase is not present, an empty string "" is used instead.
+>
+> To create a binary seed from the mnemonic, we use the PBKDF2 function with a mnemonic sentence (in UTF-8 NFKD) used as the password and the string "mnemonic" + passphrase (again in UTF-8 NFKD) used as the salt. The iteration count is set to 2048 and HMAC-SHA512 is used as the pseudo-random function. The length of the derived key is 512 bits (= 64 bytes). 
+
+#### Prerequisites
+
+1. uconv (icu-devtools) for UTF-8 normalisation to UTF-8 NFKD.
+2. Something for PBKDF2.
+
+#### Password
+
+```echo "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon" | uconv -x 'nfkd'```
+
+#### Salt
+
+```echo "mnemonic$(echo "TREZOR" | uconv -x 'nfkd')"```
+
+#### Seed
+
+I'm currently running from a Ubuntu 20.04.1 LTS Live DVD so cannot run updates, and am unable to find anything lightweight or already installed that meets the requirements for BIP-0039 PBKDF2.
