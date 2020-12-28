@@ -162,4 +162,6 @@ This requires doing things I am not sure are doable from the command line withou
 
 #### Seed
 
-I'm currently running from a Ubuntu 20.04.1 LTS Live DVD so cannot run updates, and am unable to find anything lightweight or already installed that meets the requirements for BIP-0039 PBKDF2.
+I was unable to find anything lightweight or already installed that meets the requirements for BIP-0039 PBKDF2 whilst running from a Ubuntu 20.04.1 LTS Live DVD (couldn't run updates).
+
+[LTO-Encryption-Manager](https://github.com/watfordjc/backup-policy/blob/main/README.md#lto-encryption-manager) has implemented the binary seed generation, as well as using that for SLIP-0021 master node and example child node generation.
