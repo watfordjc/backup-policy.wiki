@@ -1,5 +1,3 @@
-# SCSI
-
 The Windows Driver Kit (WDK) includes sample code (MS-PL licensed) for using SPTI (SCSI Pass Through Interface). HP's manual for my LTO drive is so long it is split into 5 volumes:
 
 1. Hardware Integration
