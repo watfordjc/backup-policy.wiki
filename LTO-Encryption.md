@@ -1,5 +1,3 @@
-# LTO Encryption
-
 The LTO-4 specification added hardware encryption to LTO. Supporting encryption is optional, but drives must recognise encrypted tapes (i.e. an LTO-4 drive that doesn't support encryption might just spit out encrypted tapes). Although it is optional, Wikipedia states that all drive manufacturers have added encryption support. This optional part of the specification can therefore be assumed to be universally implemented on all drives.
 
 LTO encryption is done at the hardware (tape drive) level, and my HP 6250 has an encryption LED on the front. Looking at [the manual](https://support.hpe.com/hpesc/public/docDisplay?docId=emr_na-c05170118#N10012), this LED in combination with the **Ready** LED conveys 6 states:
