@@ -1,5 +1,3 @@
-# LTO Encryption Keys
-
 As covered in [[Home]], LTO uses AES-256 symmetric encryption in AES256-GCM mode. That means the key length used is 256 bits. There are several ways of handling keys, the most complex of which is key management. With key management, you need to keep your list of keys up to date, you need to keep the list secure, you need to store backups of the list securely&hellip; it is basically the thing that makes LTO encryption require extra software costs.
 
 There is something else that manages keys so well there is an entire industry using it: cryptocurrencies. These days if you use any cryptocurrency software, you are almost certainly given the option of using/creating a wallet seed. That is because HD (hierarchical and deterministic) wallets take the issue of generating and storing keys out of the equation by using a seed (128-256 bits of random data) to create derivative key-pairs that are deterministic. Vectors (derivation paths) are used to support multiple uses/cryptocurrencies/accounts all from the same seed.
