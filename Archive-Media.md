@@ -1,5 +1,3 @@
-# Archive Media
-
 LTO tape is not like a hard disk drive.
 
 On a disk drive, an unrecoverable read error just means that bit/block/sector is indeterminate, those bits might be truncated to zeros, might be delivered as is, or the whole file might be called corrupt by the software reading it and unable to be opened.
