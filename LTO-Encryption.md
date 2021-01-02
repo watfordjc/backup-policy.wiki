@@ -23,3 +23,23 @@ STENC doesn't appear to have an option to use a key directly, requiring the key 
 I am going to cover encryption in the page [[LTO-Encryption-Keys]] as it will need some thinking through, working out how to correctly implement some Bitcoin/SatoshiLabs Improvement Protocols (BIPs/SLIPs), a number of tests (I will effectively be creating a specification), and a new GitHub project implementing the specification.
 
 The issue I have with LTOEnc is the licence: creating a derivative work would require my work using the AGPL licence, as would anything derived from my work. I'm not a fan of using such licences on my code unless I have no choice, and I do have a choice that doesn't involve paying for a single machine API licence or using an infectious licence.
+
+## LTO-Encryption-SPTI
+
+Using [[SCSI]] Pass Through Interface (SPTI), I can talk to the drive using Win32 APIs. As the WDK sample driver is licensed MS-PL, any derivative source code also has to be licensed MS-PL but any object code or executables compiled from that code can be licensed using a compatible licence such as the MIT licence. It will require more work, but the result won't be constrained by the GPL/AGPL licensing terms.
+
+I have started work on [LTO-Encryption-SPTI](https://github.com/watfordjc/LTO-Encryption-SPTI), although the current stage of development is working out how to communicate with the drive, how to read SCSI CDB definitions/descriptions in the manual (and elsewhere), and how to implement specific CDBs.
+
+At the time of writing I have got ```SCSI_IOCTL_DATA_IN``` SRBs working to read pages (i.e. ```SECURITY_PROTOCOL_IN``` CDBs), and am trying to decode the manual for ```SECURITY_PROTOCOL_OUT``` CDBs such as setting the encryption key.
+
+LTO-5 introduced RFC 3394 (RSA-2048 wrapped AES keys) support so I am trying to work out how to use wrapped keys first. By using wrapped keys, the tool handing encryption keys to the drive via SPTI won't actually see the AES key, so I can put off thinking about secure inter-process communication (IPC).
+
+This needs some work, but my current thinking of the process for enabling encryption:
+
+1. Does the drive know about encryption? ```SCSIOP_SECURITY_PROTOCOL_IN```
+2. What encryption does the drive know about? ```SCSIOP_SECURITY_PROTOCOL_IN```/```SECURITY_PROTOCOL_INFO```
+3. Does the drive know about tape encryption? ```SCSIOP_SECURITY_PROTOCOL_IN```/```SECURITY_PROTOCOL_INFO```/```SPIN_PROTOCOL_LIST```
+4. What tape encryption algorithms does the drive know about? ```SECURITY_PROTOCOL_TAPE```/```SPIN_TAPE_ENCRYPTION_CAPABILITIES```
+5. Does the drive support plaintext keys? Wrapped keys? ```SECURITY_PROTOCOL_TAPE```/```SPIN_TAPE_SUPPORTED_KEY_FORMATS```
+6. If the drive supports wrapped keys, what is its RSA-2048 public key? ```SECURITY_PROTOCOL_TAPE```/```SPIN_TAPE_WRAPPED_PUBKEY```
+7. TODO: Enable encryption.
