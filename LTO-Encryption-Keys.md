@@ -39,15 +39,21 @@ It notes the following:
 >
 > The purpose of this specification is to lay down a common framework for the deterministic derivation of a hierarchy of symmetric keys from a master seed.
 
-## Proposed Method of AES Key Derivation
+## AES Key Derivation Method
 
-My current plan is to use BIP-0039 (Mnemonic code for generating deterministic keys) in combination with SLIP-0021 (Hierarchical derivation of symmetric keys) to generate AES keys for LTO tapes.
+AES keys for LTO tapes shall be generated using BIP-0039 (Mnemonic code for generating deterministic keys) in combination with SLIP-0021 (Hierarchical derivation of symmetric keys).
 
 As tapes have IDs, and those IDs can be encoded as barcodes that follow the Code 39 barcode standard, LTO tape IDs tend to be in the character set ```A-Z``` ```0-9``` ```[space]-$%./+``` with one special character: ```*``` is the start/stop character.
+
+The LTO barcode standard and the LTFS standard specify that the character set used for LTO tape barcodes must be ```A-Z``` ```0-9```. The first 6 characters are configurable, but the last two characters are the media identifier and determined by the cartridge type (e.g. L6 for LTO-6 R/W, LZ for LTO-9 WORM).
 
 An LTO-6 tape with the label ```LTO000L6```, for example, will have a Code 39 barcode that encodes ```*LTO000L6*``` which decodes to ```LTO000L6```. The RF chip in the tape will also contain the ID ```LTO000L6```. The Code 39 character set is therefore also a subset of the ASCII character set, all LTO tape IDs are therefore ASCII characters, and SLIP-0021 uses ASCII strings for derivation paths.
 
 SLIP-0021 uses BIP-0032 and SLIP-0010 to create a master node ```m``` using the key ```b"Symmetric key seed"``` (i.e. the byte string ```Symmetric key seed```) and a master secret (e.g. a BIP-0039 binary seed). This ensures domain separation from ```m``` and elliptic curve keys.
+
+BIP-0039 turns a seed phrase (or entropy bytes) into a binary seed using some maths, and a step that uses PBKDF2 with 2,048 rounds of HMAC-SHA512 for key stretching. The key stretching step is designed so that the effective entropy (i.e. time taken to brute force) is approximately the same for any seed phrase and passphrase combination, and so that a resultant binary seed is 512 bits and vastly different for different passphrases.
+
+The PBKDF2 step in BIP-0039 may or may not have originally been intended to slow down an attacker that knows a seed phrase (seed phrase + password guess attempt -> maths -> key stretching -> binary seed -> wallet derivation -> check blockchains for transactions matching public keys), but 2,048 rounds is hardcoded in the BIP-0039 proposal, and as of 2021 OWASP recommended 120,000 rounds for HMAC-SHA512.
 
 Child nodes are then derived from ```m``` and a mandatory descriptive ASCII label that describes the usage, such as ```SLIP-0032```. Grandchildren nodes of ```m``` are derived from their parent (child of ```m```) node data and its own label.
 
@@ -57,7 +63,65 @@ What this means is that it is actually quite easy to do key rollovers of LTO tap
 
 Let's take the tape ID ```LTO123L6``` as an example. The node derivation path could be ```m/"SLIP-0021"/"LTO AES256-GCM"/"LTO123L6"``` and if that fails to be the correct symmetric key the next key could be tried, ```m/"SLIP-0021"/"LTO AES256-GCM"/"LTO123L6"/"1"```, and then ```m/"SLIP-0021"/"LTO AES256-GCM"/"LTO123L6"/"2"```, etc. If the key for ```m/"SLIP-0021"/"LTO AES256-GCM"/"LTO123L6"``` is known, the key ```m/"SLIP-0021"/"LTO AES256-GCM"/"LTO123L6"/"1"``` cannot be calculated from it. Also, only the first 32 bytes of ```m/"SLIP-0021"/"LTO AES256-GCM"``` would be needed to derive child nodes.
 
-That does raise the issue of having to rotate ```m/"SLIP-0021"/"LTO AES256-GCM"``` if it is compromised, which is possible given how often it would be used, so this specification should probably take that into account. ```m/"SLIP-0021"/"LTO AES256-GCM"/"0"/"LTO123L6"``` would make rollovers (and other use cases) more logical.
+That does raise the issue of having to rotate ```m/"SLIP-0021"/"LTO AES256-GCM"``` if it is compromised, which is possible given how often it would be used. ```m/"SLIP-0021"/"LTO AES256-GCM"/"0"/"LTO123L6"``` would make rollovers (and other use cases) more logical, but after a lot of tweaking I decided to add a reverse hostname as the first level label, an account identifier, and a rollover node below the first level label and account identifier nodes.
+
+The next section has been added to specify what the derivation path I have decided upon is. The schema differs somewhat from my original thoughts, but is based upon the possible options for derivation paths I considered.
+
+## LTO AES256-GCM Derivation Path
+
+The SLIP-0021 derivation path for deterministic AES256-GCM symmetric keys for LTO tapes shall be:
+* ```m/"uk.johncook.slip-0021.lto-aes256-gcm"/"0"/"0"/"0"/"LTO123L6"/"0"```, where:
+    * ```m``` is the master node.
+    * ```"uk.johncook.slip-0021.lto-aes256-gcm"``` is the reverse hostname ```uk.johncook.slip-0021.lto-aes256-gcm``` (i.e. the first finalised version of this schema).
+    *  ```"0"``` is for global key rollovers. It is an integer represented as a numeric ASCII string (characters ```0-9```). An organisation's master node's current global key rollover count should be well-known because it is also used in the SLIP-0021 Validation Derivation Path schema by descendant nodes to determine if a derivation key is based on the master node's current rollover key.
+    * ```"0"``` is the primary account ID. This node has been added to the schema so that an organisation can allocate different derivation keys to different users. For example, an IT department might manage backups (and be delegated the derivation keys) for many departments, but the legal department might manage their own backups. An organisation that backs up client data to tape might use a separate account ID for each client and securely share the derivation key (or the account rollover derivation key) with the client as part of contingency planning.
+    * ```"0"``` is for account key rollovers. It is an integer represented as a numeric ASCII string (characters ```0-9```).
+    * ```"LTO123L6"``` is the tape label. This node's label must follow the Full ASCII version of the Code 39 barcode standard and must not contain the ```*``` start/stop character. Valid characters for this node's label are ```A-Z``` ```0-9``` ```[space]-$%./+```, where ```[space]``` is the ASCII space character (```0x32```). See the section below on Tape Volume Node Label.
+    * ```"0"``` is for tape label key rollovers. It is an integer represented as a numeric ASCII string (characters ```0-9```). This allows a tape to switch to a new symmetric key without the need for relabelling or key rollover of an ancestor node.
+
+The double quotes in the labels indicate they are strings, as per SLIP-0021. That is, if node ```m``` with derivation key ```byte[] key``` is used to derive a child node with label ```"uk.johncook.slip-0021.lto-aes256-gcm"```, the 512 bits of the child node is calculated as follows:
+
+```csharp
+using HMACSHA512 hmac = new(key); // key is the node's derivation key
+byte[] childNode = hmac.ComputeHash(Encoding.ASCII.GetBytes('\0' + "uk.johncook.slip-0021.lto-aes256-gcm"));
+```
+
+### Tape Volume Node Label
+
+This specification states the SLIP-0021 node label for the tape volume node must follow the Full ASCII Version of the Code 39 (USS-39) barcode standard and must not contain the start/stop character (```*```). It is assumed the LTO Consortium will continue limiting the length and character set of LTO tape barcodes and RFID-/MAM-embedded volume labels for the foreseeable future, as that is the accepted (and deployed) standard (cited below) for LTO tape identifiers.
+
+Having said that, lasers and camera apps continue to advance and there are other barcode standards that require less physical space. If the standard gets amended to add support for another barcode format such as QR codes, there might still be length limitations on the volume label because of MAM storage capacity or MAM/XML attributes. For example, MAM attribute  ```0x0806``` (Barcode) is specified with the format ASCII.
+
+This specification requires the tape volume node label to use the Full ASCII version of the Code 39 standard because the relevant MAM attributes specify they use the ASCII character set. In the event the barcode standard changes and the volume labels and barcodes continue to follow a subset of the ASCII code page, this requirement allows backwards compatibility with the current barcodes and clarifies how a read label containing lowercase characters (for example ```lto123L6```) should be translated to a node label (i.e. ```"+L+T+O123L6"```).
+
+This specification is not compatible with barcodes and volume labels supporting a wider character set (UTF-8/Unicode/binary/etc.) because SLIP-0021 specifies that node labels use ASCII. In the unlikely event forwards compatibility with such character sets is needed, if a read barcode or volume label cannot be translated to Code 39 Full-ASCII because it contains characters outside of the ASCII character set, it shall instead be (1) translated to an [IRI ```isegment-nz```](https://datatracker.ietf.org/doc/html/rfc3987#section-2.2) (RFC 3987), (2) [mapped to a URI ```segment-nz```](https://datatracker.ietf.org/doc/html/rfc3987#section-3.1) (RFC 3987), and then (3) the [```segment-nz```](https://datatracker.ietf.org/doc/html/rfc3986#section-3.3) (RFC 3986) translated to Code 39 Full-ASCII.
+
+As it is unlikely the LTO barcode specification is going to change, implementing the workarounds in the previous two paragraphs can be avoided by running regex validation on the read barcode. For example, if the barcode is blank present an error about the tape not having a barcode or the barcode being blank, and for any tape barcodes not matching the regex ```^([A-Z0-9]{1,8})$``` present an error about a corrupt or unsupported barcode. ```{1,8}``` (1-8 characters) might be too loose a match pattern, given ```{8}``` (exactly 8 characters) is what the current barcode specification states.
+ 
+> ## Barcode Label Data
+> The barcode data string shall consist of a start character, eight alphanumeric characters and the stop character. Quiet zones precede and follow the start/stop characters. The first six (6) characters may be any combination of upper case A-Z or 0-9 (e.g. ABC123) to identify the cartridge Volume Serial Number. The last two (2) characters are determined by the LTO cartridge Media Type (i.e. “L” for LTO and “1” for tape cartridge generation or drive manufacturer unique identifier).
+> 
+> No characters other than upper case alpha A-Z or numeric 0-9 are allowed.
+> 
+> Human readable characters are allowed provided there is no conflict or interference with the automation code. The format, colors and location of the human readable characters are at users specification.
+> 
+> If an RFID tag is embedded, identical “Volume Serial Number” and “Media Type” data, excluding start and stop characters, are to be recorded in the tag using ASCII stored in a hexadecimal format. After recording, the tag shall be locked so that it may not be altered.
+>
+> &mdash;IBM LTO Ultrium Cartridge Label Specification, Revision 6
+
+### Master Node ```m```
+
+The master node ```m``` is assumed to be derived from a BIP-0039 binary seed, and my software implementing this schema will be designed based on that assumption.
+
+That isn't to say that the entropy used in the generation of the BIP-0039 binary seed isn't itself the 256-bit symmetric key generated from a child node of a completely different ```m``` (say, ```m/"SLIP-0021"/"backups"```), just that whatever the entropy is and however it is backed up or derived, the entropy will be converted to a BIP-0039 binary seed using BIP-0039 in my software and restoring ```m``` is assumed to be through the use of a BIP-0039 seed phrase and optional passphrase.
+
+SLIP-0021 itself says that the the message ```S``` used in the HMAC-SHA512 function to generate ```m``` could be "such as" a SLIP-0039 (Shamir's Secret-Sharing for Mnemonic Codes) master secret or a BIP-0039 binary seed - ```m``` being a BIP-0039 binary seed is purely an implementation design choice.
+
+The regeneration/restoration of ```m``` requires ```S``` to be exactly the same as it was when ```m``` was originally generated. For these reasons, my implementation will initially assume ```S``` is a BIP-0039 binary seed.
+
+A BIP-0039 binary seed doesn't necessarily need to be restored using a seed phrase. The raw entropy used to create the seed phrase could be used. A QR code could potentially be used (I still need to look into the BIP/SLIP/etc. that standardises such things).
+
+---
 
 ## BIP-0039 (Mnemonic code for generating deterministic keys)
 
