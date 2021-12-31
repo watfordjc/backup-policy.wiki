@@ -73,11 +73,16 @@ The SLIP-0021 derivation path for deterministic AES256-GCM symmetric keys for LT
 * ```m/"uk.johncook.slip-0021.lto-aes256-gcm"/"0"/"0"/"0"/"LTO123L6"/"0"```, where:
     * ```m``` is the master node.
     * ```"uk.johncook.slip-0021.lto-aes256-gcm"``` is the reverse hostname ```uk.johncook.slip-0021.lto-aes256-gcm``` (i.e. the first finalised version of this schema).
-    *  ```"0"``` is for global key rollovers. It is an integer represented as a numeric ASCII string (characters ```0-9```). An organisation's master node's current global key rollover count should be well-known because it is also used in the SLIP-0021 Validation Derivation Path schema by descendant nodes to determine if a derivation key is based on the master node's current rollover key.
+    *  ```"0"``` is for global key rollovers. It is an integer represented as a numeric ASCII string (characters ```0-9```). An organisation's master node's current **global key rollover count** should be well-known because it is also used in the SLIP-0021 Validation Derivation Path schema by descendant nodes to determine if a derivation key is based on the master node's current rollover key.
     * ```"0"``` is the primary account ID. This node has been added to the schema so that an organisation can allocate different derivation keys to different users. For example, an IT department might manage backups (and be delegated the derivation keys) for many departments, but the legal department might manage their own backups. An organisation that backs up client data to tape might use a separate account ID for each client and securely share the derivation key (or the account rollover derivation key) with the client as part of contingency planning.
     * ```"0"``` is for account key rollovers. It is an integer represented as a numeric ASCII string (characters ```0-9```).
     * ```"LTO123L6"``` is the tape label. This node's label must follow the Full ASCII version of the Code 39 barcode standard and must not contain the ```*``` start/stop character. Valid characters for this node's label are ```A-Z``` ```0-9``` ```[space]-$%./+```, where ```[space]``` is the ASCII space character (```0x32```). See the section below on Tape Volume Node Label.
     * ```"0"``` is for tape label key rollovers. It is an integer represented as a numeric ASCII string (characters ```0-9```). This allows a tape to switch to a new symmetric key without the need for relabelling or key rollover of an ancestor node.
+* Additionally:
+    * The ```uk.johncook.slip-0021.lto-aes256-gcm``` SLIP-0021 schema is compatible with the ```uk.johncook.slip-0021.key-validation``` SLIP-0021 schema.
+        * The ```uk.johncook.slip-0021.lto-aes256-gcm``` *global key rollover count* node's label shall be treated as the alias for the ```uk.johncook.slip-0021.key-validation``` **well-known global key rollover count**.
+        * With the exception of ```uk.johncook.slip-0021.key-validation``` key validation nodes, no derivation node shall have a label beginning ```uk.johncook.slip-0021.key-validation```.
+    * I have assigned the ```uk.johncook.slip-0021.lto-aes256-gcm``` SLIP-0021 schema the alias ```UKEQ521LTO1``` for use in ```uk.johncook.slip-0021.key-validation``` LTO tape A-KAD/U-KAD fields.
 
 The double quotes in the labels indicate they are strings, as per SLIP-0021. That is, if node ```m``` with derivation key ```byte[] key``` is used to derive a child node with label ```"uk.johncook.slip-0021.lto-aes256-gcm"```, the 512 bits of the child node is calculated as follows:
 
