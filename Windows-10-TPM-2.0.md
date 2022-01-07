@@ -12,7 +12,7 @@ This page is to detail very verbosely how to do the following:
 - [ ] 4. Encrypt some bytes using the keypair created in (3), with the encrypted data being bound/sealed to PCR[7] and PCR[11].
 - [ ] 5. Decrypt the cyphertext created in (4).
 
-These are some rather cryptographic functions, but the question of implementing them is **how?**
+These are some rather simple cryptographic functions, but the question of implementing them is **how?**
 
 ## The Approach
 
