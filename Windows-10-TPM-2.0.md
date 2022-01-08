@@ -143,3 +143,189 @@ The difference between the EPS and the SPS is that an EPS is usually permanent, 
 
 Windows doesn't invalidate every key (and encrypted file) on a reboot because that would be stupid. The SPS is, therefore, not reset when Windows takes ownership of the TPM during boot. I therefore assume that ```TPM2_Clear()``` (clearing the TPM) does not need to occur before taking ownership ("inserting authorization values for the ```ownerAuth```, ```endorsementAuth```, and ```lockoutAuth```"). The list of things that occur when calling ```TPM2_Clear()``` (releasing ownership) includes "replace the existing SPS with a new value from the RNG", which obviously doesn't happen on a reboot.
 
+### ```TPM2_CreatePrimary```
+
+Part 3 of the specification says the following of the ```TPM2_CreatePrimary()``` command:
+
+> The TPM will derive the object from the Primary Seed indicated in primaryHandle using an approved KDF. All of the bits of the template are used in the creation of the Primary Key. Methods for creating a Primary Object from a Primary Seed are described in TPM 2.0 Part 1 and implemented in TPM 2.0 Part 4.
+>
+> If this command is called multiple times with the same inPublic parameter, inSensitive.data, and Primary Seed, the TPM shall produce the same Primary Object.
+>
+> NOTE 4 If the Primary Seed is changed, the Primary Objects generated with the new seed shall be statistically unique even if the parameters of the call are the same.
+>
+> This command requires authorization. Authorization for a Primary Object attached to the Platform Primary Seed (PPS) shall be provided by platformAuth or platformPolicy. Authorization for a Primary Object attached to the Storage Primary Seed (SPS) shall be provided by ownerAuth or ownerPolicy. Authorization for a Primary Key attached to the Endorsement Primary Seed (EPS) shall be provided by endorsementAuth or endorsementPolicy.
+>
+> &mdash;24.1 TPM2_CreatePrimary, Trusted Platform Module Library - Part 3: Commands, TPM 2.0 (revision 01.59), TCG.
+
+The SRK is deterministically derived from the SPS, with the SPS fed into a DRBG (deterministic random bit generator). Let's take a look at the specification's sample C function for the command ```TPM2_CreatePrimary()```.
+
+```c
+TPM_RC TPM2_CreatePrimary(CreatePrimary_In *in, CreatePrimary_Out *out) { }
+```
+
+There are some defined Error Returns for the ```TPM_RC``` type return code, and the function contains a local ```TPM_RC result``` variable that is initialised to ```TPM_RC_SUCCESS```. The ```result =``` the returned ```TPM_RC``` of other functions called within ```TPM2_CreatePrimary() { }```, with equality checks for success/failure (i.e. if ```result``` is/isn't equal to ```TPM_RC_SUCCESS``` after each function call).
+
+Part 4 of the specification contains the following definitions:
+
+```c
+typedef struct OBJECT
+{
+    // The attributes field is required to be first followed by the publicArea.
+    // This allows the overlay of the object structure and a sequence structure
+    OBJECT_ATTRIBUTES attributes;   // object attributes
+    TPMT_PUBLIC publicArea;         // public area of an object
+    TPMT_SENSITIVE sensitive;       // sensitive area of an object
+    TPM2B_NAME qualifiedName;       // object qualified name
+    TPMI_DH_OBJECT evictHandle;     // if the object is an evict object,
+                                    // the original handle is kept here.
+                                    // The 'working' handle will be the
+                                    // handle of an object slot.
+    TPM2B_NAME name;                // Name of the object name. Kept here
+                                    // to avoid repeatedly computing it.
+} OBJECT;
+```
+
+```c
+#if CC_CreatePrimary
+#include CreatePrimary_fp.h
+typedef TPM_RC (CreatePrimary_Entry)(
+    CreatePrimary_In *in,
+    CreatePrimary_Out *out
+);
+typedef const struct {
+    CreatePrimary_Entry *entry;
+    UINT16 inSize;
+    UINT16 outSize;
+    UINT16 offsetOfTypes;
+    UINT16 paramOffsets[9];
+    BYTE types[13];
+} CreatePrimary_COMMAND_DESCRIPTOR_t;
+CreatePrimary_COMMAND_DESCRIPTOR_t _CreatePrimaryData = {
+    /* entry */         &TPM2_CreatePrimary,
+    /* inSize */        (UINT16)(sizeof(CreatePrimary_In)),
+    /* outSize */       (UINT16)(sizeof(CreatePrimary_Out)),
+    /* offsetOfTypes */ offsetof(CreatePrimary_COMMAND_DESCRIPTOR_t, types),
+    /* offsets */       {(UINT16)(offsetof(CreatePrimary_In, inSensitive)),
+                         (UINT16)(offsetof(CreatePrimary_In, inPublic)),
+                         (UINT16)(offsetof(CreatePrimary_In, outsideInfo)),
+                         (UINT16)(offsetof(CreatePrimary_In, creationPCR)),
+                         (UINT16)(offsetof(CreatePrimary_Out, outPublic)),
+                         (UINT16)(offsetof(CreatePrimary_Out, creationData)),
+                         (UINT16)(offsetof(CreatePrimary_Out, creationHash)),
+                         (UINT16)(offsetof(CreatePrimary_Out, creationTicket)),
+                         (UINT16)(offsetof(CreatePrimary_Out, name))},
+    /* types */         {TPMI_RH_HIERARCHY_H_UNMARSHAL + ADD_FLAG,
+                        TPM2B_SENSITIVE_CREATE_P_UNMARSHAL,
+                        TPM2B_PUBLIC_P_UNMARSHAL,
+                        TPM2B_DATA_P_UNMARSHAL,
+                        TPML_PCR_SELECTION_P_UNMARSHAL,
+                        END_OF_LIST,
+                        TPM_HANDLE_H_MARSHAL,
+                        TPM2B_PUBLIC_P_MARSHAL,
+                        TPM2B_CREATION_DATA_P_MARSHAL,
+                        TPM2B_DIGEST_P_MARSHAL,
+                        TPMT_TK_CREATION_P_MARSHAL,
+                        TPM2B_NAME_P_MARSHAL,
+                        END_OF_LIST}
+};
+#define _CreatePrimaryDataAddress (&_CreatePrimaryData)
+#else
+#define _CreatePrimaryDataAddress 0
+#endif // CC_CreatePrimary
+```
+
+Part 3 of the specification defines the following:
+
+| Type | Name | Description |
+| --- | --- | --- |
+| TPMI_ST_COMMAND_TAG | tag | TPM_ST_SESSIONS |
+| UINT32 | commandSize |
+| TPM_CC | commandCode | TPM_CC_CreatePrimary |
+| | | |
+| TPMI_RH_HIERARCHY+ | @primaryHandle | TPM_RH_ENDORSEMENT, TPM_RH_OWNER, TPM_RH_PLATFORM+{PP}, or TPM_RH_NULL. Auth Index: 1; Auth Role: USER
+| | | |
+| TPM2B_SENSITIVE_CREATE | inSensitive | the sensitive data, see TPM 2.0 Part 1 Sensitive Values |
+| TPM2B_PUBLIC | inPublic | the public template |
+| TPM2B_DATA | outsideInfo | data that will be included in the creation data for this object to provide permanent, verifiable linkage between this object and some object owner data
+| TPML_PCR_SELECTION | creationPCR | PCR that will be used in creation data |
+
+| Type | Name | Description |
+| --- | --- | --- |
+| TPM_ST | tag | see clause 6 |
+| UINT32 | responseSize |
+| TPM_RC | responseCode |
+| | | |
+| TPM_HANDLE | objectHandle | handle of type TPM_HT_TRANSIENT for created Primary Object |
+| | | |
+| TPM2B_PUBLIC | outPublic | the public portion of the created object |
+| TPM2B_CREATION_DATA | creationData | contains a TPMT_CREATION_DATA |
+| TPM2B_DIGEST | creationHash | digest of creationData using nameAlg of outPublic |
+| TPMT_TK_CREATION | creationTicket | ticket used by TPM2_CertifyCreation() to validate that the creation data was produced by the TPM
+| TPM2B_NAME | name | the name of the created object |
+
+```TPM2_CreatePrimary()``` initialises the following local variables:
+
+```c
+TPM_RC          result = TPM_RC_SUCCESS;
+TPMT_PUBLIC     *publicArea;
+DRBG_STATE      rand;
+OBJECT          *newObject;
+TPM2B_NAME      name;
+```
+
+* ```newObject``` is set using ```FindEmptyObjectSlot(&out->objectHandle)```. This checks there is enough free space in the TPM to create the object.
+* ```publicArea``` is set to ```&newObject->publicArea``` and ```*publicArea``` is set to ```in->inPublic.publicArea```.
+* Some checks are conducted on the input public area, and some common create/load attributes and values are validated.
+* The sensitive area values are validated.
+* The rest  of the function follows:
+
+```c
+result = DRBG_InstantiateSeeded(&rand,                                                      // IN/OUT: buffer to hold the state
+                                &HierarchyGetPrimarySeed(in->primaryHandle)->b,             // IN: the seed to use
+                                PRIMARY_OBJECT_CREATION,                                    // IN: a label for the generation process.
+                                (TPM2B *)PublicMarshalAndComputeName(publicArea, &name),    // IN: name of the object
+                                &in->inSensitive.sensitive.data.b);                         // IN: additional data
+if(result == TPM_RC_SUCCESS)
+{
+    newObject->attributes.primary = SET;
+    if(in->primaryHandle == TPM_RH_ENDORSEMENT)
+        newObject->attributes.epsHierarchy = SET;
+
+    // Create the primary object.
+    result = CryptCreateObject(newObject, &in->inSensitive.sensitive,
+                                (RAND_STATE *)&rand);
+}
+if(result != TPM_RC_SUCCESS)
+    return result;
+
+// Set the publicArea and name from the computed values
+out->outPublic.publicArea = newObject->publicArea;
+out->name = newObject->name;
+
+// Fill in creation data
+FillInCreationData(in->primaryHandle, publicArea->nameAlg,
+                    &in->creationPCR, &in->outsideInfo, &out->creationData,
+                    &out->creationHash);
+
+// Compute creation ticket
+TicketComputeCreation(EntityGetHierarchy(in->primaryHandle), &out->name,
+                        &out->creationHash, &out->creationTicket);
+
+// Set the remaining attributes for a loaded object
+ObjectSetLoadedAttributes(newObject, in->primaryHandle);
+return result;
+```
+
+Translating that...
+* ```HierarchyGetPrimarySeed(in->primaryHandle)->b``` means get the ```TPM2B_SEED->b``` of the primary seed for hierarchy ```in->primaryHandle```, where ```in->primaryHandle``` is:
+    * ```TPM_RH_PLATFORM``` for PPS,
+    * ```TPM_RH_OWNER``` for SPS,
+    * ```TPM_RH_ENDORSEMENT``` for EPS, and
+    * ```NULL``` is for the null seed.
+* ```PRIMARY_OBJECT_CREATION``` is a constant string: ```"Primary Object Creation"```.
+* ```PublicMarshalAndComputeName()``` computes an object's name from its public area.
+* ```&in->inSensitive.sensitive.data.b``` is ```CreatePrimary_In.TPM2B_SENSITIVE_CREATE.TPMS_SENSITIVE_CREATE.TPM2B_SENSITIVE_DATA.TPM2B```. ```TPM2B``` is a union of a type specific value ```t``` and a generic value ```b```. In the case of ```b``` being a ```BYTE``` array, ```t``` is the length.
+* ```DRBG_InstantiateSeeded()``` instantiates an RNG based on a seed value. The first parameter is used as a buffer, which is zeroed and then the second field of the structure (```UINT64; UINT32; DRBG_SEED; UINT32;```) set to ```DRBG_MAGIC```, (i.e. ```(UINT32) 0x47425244```), and then the four input parameters and the buffer go through some maths resulting in the DRBG (```&rand```) being reseeded with a seed deterministically created from the four input values.
+* If ```DRBG_InstantiateSeeded()``` succeeds, the object has the ```primary``` attribute ```SET```. If an EPS seed is being used, the object has the ```epsHierarchy``` attribute ```SET```.
+* ```CryptCreateObject()``` is then called with three parameters: the object, the sensitive data, and the DRBG's state.
+* ```CreatePrimary_Out``` gets updated, a creation ticket is created and added, any other attributes get added, and the primary object now exists.
